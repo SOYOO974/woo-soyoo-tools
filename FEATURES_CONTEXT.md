@@ -25,6 +25,7 @@ Ce fichier de contexte centralise et documente de manière exhaustive **chaque f
 | ID (`slug`) | Titre | Catégorie | Par défaut | Depuis | Fichier d'implémentation |
 | :--- | :--- | :--- | :---: | :---: | :--- |
 | `force_french_transactional_emails` | Verrouillage de la langue française des e-mails de commande (Action Scheduler & Webhooks) | E-mails & Notifications | **Activée** (`true`) | `v1.0.0` | [`includes/features/class-feature-force-french-emails.php`](file:///c:/Antigravity/woo-plugins/woo-soyoo-tools/includes/features/class-feature-force-french-emails.php) |
+| `smart_product_reviews_moderation` | Modération intelligente des avis produits 5/5 vérifiés & Silence des notifications parasites | E-mails & Notifications | **Activée** (`true`) | `v1.3.0` | [`includes/features/class-feature-smart-product-reviews-moderation.php`](file:///c:/Antigravity/woo-plugins/woo-soyoo-tools/includes/features/class-feature-smart-product-reviews-moderation.php) |
 | `link_guest_orders_to_customers` | Rattachement automatique des commandes invités aux comptes clients (HPOS & Temps réel) | Commandes & Clients | **Activée** (`true`) | `v1.1.0` | [`includes/features/class-feature-link-guest-orders.php`](file:///c:/Antigravity/woo-plugins/woo-soyoo-tools/includes/features/class-feature-link-guest-orders.php) |
 | `guest_account_onboarding_and_security` | Accompagnement connexion client invité (`/mon-compte/`) & Verrou anti-usurpation d'inscription | Commandes & Clients | **Activée** (`true`) | `v1.2.0` | [`includes/features/class-feature-guest-account-onboarding.php`](file:///c:/Antigravity/woo-plugins/woo-soyoo-tools/includes/features/class-feature-guest-account-onboarding.php) |
 | `database_and_scheduler_hygiene` | Hygiène Base de Données, Action Scheduler, Transients & Options Autoload | Performance & Base de données | **Activée** (`true`) | `v1.1.0` | [`includes/features/class-feature-database-hygiene.php`](file:///c:/Antigravity/woo-plugins/woo-soyoo-tools/includes/features/class-feature-database-hygiene.php) |
@@ -235,3 +236,43 @@ WordPress bloque par défaut le téléversement de fichiers vectoriels `.svg` (l
 4. **Verrou anti-usurpation sur `woocommerce_registration_auth_new_customer` (hors `is_checkout()`)** :
    - Hors tunnel de commande (`! is_checkout()` et `! WOOCOMMERCE_CHECKOUT`), si l'adresse e-mail possède déjà au moins `1` commande (`wc_get_orders`) ou `1` coupon nominatif exact (`shop_coupon` avec validation stricte de `customer_email`), remplace la notice générique par un encadré invitant à cliquer sur le lien reçu par e-mail et retourne **`false`** pour bloquer l'ouverture de session tant que la boîte mail n'est pas vérifiée (y compris si `woocommerce_registration_generate_password = no`, en invalidant le mot de passe non vérifié et en envoyant une clé de réinitialisation officielle).
    - Les nouveaux clients sans historique (`0` commande, `0` coupon) conservent l'auto-login immédiat (`true`) sans aucune friction.
+
+---
+
+### 8. `smart_product_reviews_moderation` — Modération intelligente des avis produits 5/5 vérifiés & Silence des notifications parasites
+
+- **Catégorie** : `E-mails & Notifications` (`emails`)
+- **Badge** : `Productivité & SAV`
+- **État par défaut** : Activée (`true`)
+- **Introduite en** : `v1.3.0`
+- **Client pionnier** : Jardin Naturel (`jardin-naturel.re`)
+- **Classe PHP** : [`\SOYOO\Tools\Features\Feature_Smart_Product_Reviews_Moderation`](file:///c:/Antigravity/woo-plugins/woo-soyoo-tools/includes/features/class-feature-smart-product-reviews-moderation.php)
+
+#### Symptôme & Problème observé
+Sur les boutiques WooCommerce envoyant des relances d'avis post-achat automatisées (e-mail J+7 / WhatsApp +48h) avec la note **5/5 pré-sélectionnée** pour maximiser le taux de conversion sur mobile en 1 clic, le dirigeant ou responsable SAV est submergé de dizaines d'e-mails de modération WordPress pour de simples avis 5/5 légitimes. Or, deux pièges structurels WordPress / métier empêchent de décocher naïvement la modération dans *Réglages > Commentaires* :
+1. **Piège des notifications & de `comment_previously_approved` dans WordPress Core** :
+   - Si `comments_notify = 1` est actif, l'approbation automatique d'un avis ne supprime pas le bruit : elle remplace l'e-mail *« Veuillez modérer »* (`notify_moderator`) par l'e-mail *« Nouvel avis publié sur votre produit »* (`notify_post_author`) envoyé à l'auteur WordPress ayant créé la fiche produit.
+   - Si `comment_previously_approved = 1` est actif (*« L'auteur d'un commentaire doit avoir déjà un commentaire approuvé »*), un client fidèle mécontent qui dépose un `2/5` voit son avis publié immédiatement sans modération ni alerte SAV.
+2. **Piège mobile SAV & Conformité DGCCRF / Directive Omnibus (« Avis clients vérifiés »)** :
+   - Sur smartphone, un client mécontent oublie parfois de modifier les 5 étoiles pré-cochées tout en rédigeant une réclamation SAV dans le champ texte (*« Colis éventré, produit manquant »*).
+   - Des bots ou visiteurs n'ayant jamais acheté l'article soumettent `rating = 5` avec des liens promotionnels/spam, en infraction avec l'encadrement légal des avis vérifiés.
+
+#### Architecture de la solution SOYOO (5 Volets + Garde-fou Anti-Doublon)
+1. **Garde-fou anti-doublon Jardin Naturel (`after_setup_theme`, prio 20)** :
+   - Diffère l'enregistrement des hooks commentaires à `after_setup_theme` (priorité `20`) et vérifie `function_exists( 'jd_is_product_review_eligible_for_auto_approval' )`. Si le thème embarque déjà cette logique, les hooks runtime se mettent automatiquement en veille sans doublon, avec indicateur d'état délégué dans **WooCommerce > SOYOO Tools**.
+2. **Éligibilité stricte sur `pre_comment_approved` (`prio 20`, `post_type === 'product'`)** :
+   - Respecte toujours `WP_Error`, `'spam'`, `'trash'` ainsi que les utilisateurs dotés de `current_user_can( 'moderate_comments' )` (réponses officielles de la boutique).
+   - Force systématiquement à `0` (en attente de modération) toute réponse imbriquée (`comment_parent > 0`) et toute note de `1` à `4/5` (même si `comment_previously_approved = 1`).
+   - Exige une note strictement égale à `5/5` (`$_POST['rating']` ou `comment_meta['rating']`) ET un **acheteur vérifié** du produit : fast-path `wc_customer_bought_product( $email, $user_id, $product_id )` complété d'un filet HPOS `wc_get_orders()` (`billing_email` et `customer_id` sur `wc_get_is_paid_statuses()`, `limit 25`, cache mémoire par requête) inspectant `get_product_id()` et `get_variation_id()` pour couvrir les commandes invitées ou importées par ERP non indexées dans `wc_order_product_lookup`.
+3. **Filtrage lexical multi-sectoriel & Fenêtre de négation (`text_needs_manual_moderation`)** :
+   - Retient à `0` dès la détection d'une URL (`http://`, `https://`, `www.`), d'une balise `<a` / `<script`, d'un BBCode `[url` ou d'une adresse e-mail dans le corps (brut ou décodé HTML).
+   - Normalise le texte en UTF-8 minuscule sans accents (`remove_accents` + `strtr` autonome + suppression des diacritiques combinants Unicode NFD iOS/macOS `\p{Mn}+`).
+   - Retient systématiquement à `0` les **signaux durs** multi-sectoriels (alimentaire, mobilier, bricolage, mode, high-tech) : remboursement/réclamation/SAV/manquant/non reçu/erreur produit, arnaque/honteux/catastrophe/médiocre, percé/éventré/troué/fuite/ouvert, moisi/rance/périmé/DDM dépassée/charançon/mite/insecte/larve/impropre/immangeable, rayé/fissuré/tordu/déchiré/décousu/taché, en panne/ne marche pas/ne fonctionne pas/incomplet/notice manquante — extensibles via le filtre `woo_soyoo_tools_review_hard_moderation_patterns`.
+   - Retient à `0` les termes d'insatisfaction, de casse ou de délai (`problème`, `souci`, `déçu`/`déception`/`décevant`, `cassé`, `abîmé`, `endommagé`, `défaut`, `dommage`, `retard`) **sauf** s'ils sont précédés dans la même proposition (fenêtre UTF-8 safe de `40` octets sans ponctuation forte `.!?;,`) d'une négation explicite (`sans`, `aucun`, `aucune`, `pas`, `jamais`, `zéro`, `rien`, `ni`), préservant les compliments naturels (*« aucun problème »*, *« jamais déçue »*, *« sans le moindre souci »*, *« rien de cassé »*).
+4. **Synchronisation post-insertion & Verrouillage des e-mails WordPress** :
+   - Sur `comment_post` (priorité `15`), force `update_comment_meta( $comment_id, 'verified', 1 )` pour l'acheteur vérifié et appelle `WC_Comments::clear_transients( $product_id )` afin d'actualiser immédiatement `_wc_average_rating` et `_wc_review_count`.
+   - Sur `notify_post_author` (priorité `20`), retourne `false` pour tout commentaire sur `post_type === 'product'` (éradique le mail parasite *« Nouvel avis publié »*).
+   - Sur `notify_moderator` (priorité `20`), retourne `false` si `comment_approved === '1'` (ou `spam`/`trash`) et retourne **`true`** si `comment_approved === '0'`, garantissant la réception d'une alerte e-mail dès qu'un avis client requiert réellement une intervention humaine.
+5. **Action rapide 1-clic sur le stock existant (`WooCommerce > SOYOO Tools`)** :
+   - Bouton sécurisé par nonce (`?page=woo-soyoo-tools&soyoo_run_reviews_mod=1&_wpnonce=...`) analysant tous les avis produits actuellement en statut `hold`, approuvant silencieusement (`notify_post_author` et `notify_moderator` coupés pendant le lot) uniquement les 5/5 éligibles, purgeant les transients WooCommerce des produits touchés et affichant le bilan détaillé par motif.
+

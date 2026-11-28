@@ -220,6 +220,7 @@ class Tools_Admin {
 		$target_locale  = \SOYOO\Tools\Features\Feature_Force_French_Emails::get_target_locale();
 		$saved_notice   = isset( $_GET['updated'] ) && '1' === $_GET['updated'];
 		$db_opt_notice  = isset( $_GET['soyoo_db_opt_done'] ) && '1' === (string) $_GET['soyoo_db_opt_done'];
+		$rev_mod_notice = isset( $_GET['soyoo_reviews_mod_done'] ) && '1' === (string) $_GET['soyoo_reviews_mod_done'];
 		?>
 		<div class="wrap wst-wrap">
 			<hr class="wp-header-end">
@@ -285,6 +286,23 @@ class Tools_Admin {
 				</div>
 			<?php endif; ?>
 
+			<?php if ( $rev_mod_notice ) : ?>
+				<?php
+				$rev_summary_html = \SOYOO\Tools\Features\Feature_Smart_Product_Reviews_Moderation::format_backlog_summary_html(
+					isset( $_GET['rev_scanned'] ) ? absint( $_GET['rev_scanned'] ) : 0,
+					isset( $_GET['rev_approved'] ) ? absint( $_GET['rev_approved'] ) : 0,
+					isset( $_GET['rev_low_rating'] ) ? absint( $_GET['rev_low_rating'] ) : 0,
+					isset( $_GET['rev_flagged'] ) ? absint( $_GET['rev_flagged'] ) : 0,
+					isset( $_GET['rev_unverified'] ) ? absint( $_GET['rev_unverified'] ) : 0,
+					isset( $_GET['rev_replies'] ) ? absint( $_GET['rev_replies'] ) : 0
+				);
+				?>
+				<div class="wst-banner-notice wst-banner-notice--success">
+					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+					<span><?php echo wp_kses_post( $rev_summary_html ); ?></span>
+				</div>
+			<?php endif; ?>
+
 			<!-- Filter & Search Bar -->
 			<section class="wst-toolbar" aria-label="Filtres des fonctionnalités">
 				<div class="wst-search-box">
@@ -293,7 +311,7 @@ class Tools_Admin {
 						type="search"
 						id="wst-feature-search"
 						class="wst-search-box__input"
-						placeholder="Rechercher une fonctionnalité, un hook (ex: Action Scheduler, HPOS, Geo-IP, SVG)..."
+						placeholder="Rechercher une fonctionnalité, un hook (ex: Avis, Action Scheduler, HPOS, Geo-IP, SVG)..."
 						autocomplete="off"
 					>
 				</div>
@@ -386,11 +404,34 @@ class Tools_Admin {
 										</div>
 									<?php endif; ?>
 
+									<?php if ( 'smart_product_reviews_moderation' === $feature_id && \SOYOO\Tools\Features\Feature_Smart_Product_Reviews_Moderation::is_superseded_by_theme() ) : ?>
+										<div class="wst-feature-card__live-info">
+											<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+											<span>Garde-fou actif : état délégué au thème (<code>jd_is_product_review_eligible_for_auto_approval</code>) — module en veille sans doublon.</span>
+										</div>
+									<?php endif; ?>
+
 									<div class="wst-feature-card__actions">
 										<button type="button" class="wst-details-toggle" aria-expanded="false">
 											<svg class="wst-details-toggle__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
 											<span>Afficher le contexte technique &amp; les hooks</span>
 										</button>
+
+										<?php if ( 'smart_product_reviews_moderation' === $feature_id && $is_enabled ) : ?>
+											<?php $pending_reviews_count = \SOYOO\Tools\Features\Feature_Smart_Product_Reviews_Moderation::get_pending_product_reviews_count(); ?>
+											<a href="<?php echo esc_url( \SOYOO\Tools\Features\Feature_Smart_Product_Reviews_Moderation::get_manual_trigger_url() ); ?>" class="wst-quick-action-btn">
+												<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
+												<span>
+													<?php
+													if ( $pending_reviews_count > 0 ) {
+														echo esc_html( sprintf( 'Trier & approuver les avis 5/5 en attente (%d)', $pending_reviews_count ) );
+													} else {
+														echo esc_html( 'Trier les avis produits en attente' );
+													}
+													?>
+												</span>
+											</a>
+										<?php endif; ?>
 
 										<?php if ( 'database_and_scheduler_hygiene' === $feature_id && $is_enabled ) : ?>
 											<a href="<?php echo esc_url( \SOYOO\Tools\Features\Feature_Database_Hygiene::get_manual_trigger_url() ); ?>" class="wst-quick-action-btn">
